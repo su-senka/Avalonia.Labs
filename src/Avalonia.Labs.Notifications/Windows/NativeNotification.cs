@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using System.Threading;
 using Avalonia.Labs.Notifications.Windows.WinRT;
+using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 
 namespace Avalonia.Labs.Notifications.Windows
@@ -112,6 +113,17 @@ namespace Avalonia.Labs.Notifications.Windows
 
             var factory = NativeWinRTMethods.CreateActivationFactory<IToastNotificationFactory>("Windows.UI.Notifications.ToastNotification");
             CurrentNotification = factory.CreateToastNotification(xmlDoc);
+            try
+            {
+                var id = Id;
+                var tag = Tag;
+                ToastDismissedEventHandler.Subscribe(CurrentNotification, reason => _manager.OnNotificationDismissed(id, tag, reason));
+            }
+            catch (Exception ex)
+            {
+                // Still show the toast, it just won't report dismissals.
+                Logger.TryGet(LogEventLevel.Warning, "Notifications")?.Log(this, "Unable to subscribe to toast dismissals. {Exception}", ex);
+            }
             if (CurrentNotification is IToastNotification2 toastNotification2)
             {
                 using var idPtr = new HStringWrapper(Id.ToString());
