@@ -22,19 +22,25 @@ for line in (results_dir / "targets.txt").read_text().splitlines():
 
 results = {}  # (slug, check) -> (status, detail)
 for f in sorted(results_dir.glob("*__*.txt")):
-    slug = f.stem.split("__", 1)[1]
+    machine, slug = f.stem.split("__", 1)  # mac runs on arm64 and x64: macarm64__main.txt
+    suffix = machine[3:] if machine.startswith("mac") and machine != "mac" else ""
     for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.startswith("RESULT "):
             continue
         parts = line.split(" ", 3)
-        results[(slug, parts[1])] = (parts[2], parts[3] if len(parts) > 3 else "")
+        check = parts[1] + (f"@{suffix}" if suffix else "")
+        results[(slug, check)] = (parts[2], parts[3] if len(parts) > 3 else "")
 
 problems, notes = [], []
+for machine in ("mac", "win"):
+    if not any(f.name.startswith(machine) for f in results_dir.glob("*__*.txt")):
+        problems.append(f"- no {machine} results at all (job didn't run or didn't get a runner)")
 checks = sorted({c for _, c in results})
 slugs = [s for s in targets if any(k[0] == s for k in results)]
 
 def verdict(slug, check, status):
     ref = targets[slug]
+    check = check.split("@", 1)[0]
     if check.startswith("harness."):
         return "error"
     if check in sanity:
@@ -43,7 +49,7 @@ def verdict(slug, check, status):
         if check in owner:
             return "reproduced" if status == "FAIL" else ("skipped" if status == "SKIP" else "not reproduced")
         return "info"
-    if owner.get(check) == ref:
+    if owner.get(check) == ref or (ref == "ci/all-fixes" and check in owner):
         return "fixed" if status == "PASS" else ("skipped" if status == "SKIP" else "error")
     return "info"
 
@@ -63,7 +69,8 @@ for check in checks:
             problems.append(f"- `{targets[s]}` {check}: {status} {detail}")
         elif v in ("not reproduced", "skipped"):
             notes.append(f"- `{targets[s]}` {check}: {v}: {detail}")
-    print(f"| {check} | {'sanity' if check in sanity else owner.get(check, '')} | " + " | ".join(row) + " |")
+    base = check.split("@", 1)[0]
+    print(f"| {check} | {'sanity' if base in sanity else owner.get(base, '')} | " + " | ".join(row) + " |")
 
 print("\n### Details\n")
 for (s, check), (status, detail) in sorted(results.items()):

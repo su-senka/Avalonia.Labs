@@ -11,7 +11,7 @@ DOTNET_ROOT=${DOTNET_ROOT:-$(dirname $(readlink -f $(which dotnet)))}
 fail() { echo "RESULT harness.build FAIL $1" >> $OUT; exit 0; }
 dotnet build $LABS/src/Avalonia.Labs.Notifications -c Release -p:TargetFrameworks=net8.0 -v q -nologo || fail "Labs build failed"
 # Single file, so Contents/MacOS holds only Mach-O files and the bundle can be sealed.
-dotnet publish $H/Harness.csproj -c Release -r osx-arm64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none \
+dotnet publish $H/Harness.csproj -c Release -r osx-$([[ $(uname -m) == arm64 ]] && echo arm64 || echo x64) --self-contained false -p:PublishSingleFile=true -p:DebugType=none \
   -p:LabsRoot=$LABS -v q -nologo -o $W/out || fail "harness build failed"
 rm -f $W/out/*.pdb $W/out/*.xml
 clang -dynamiclib -fobjc-arc $H/mac/helper.m -o $W/out/libharness.dylib -framework Foundation -framework UserNotifications || fail "helper build failed"

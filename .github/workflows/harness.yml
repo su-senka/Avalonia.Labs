@@ -18,6 +18,7 @@ jobs:
         include:
           - os: macos-latest
             script: mac
+            arch: arm64
             # slug=repo@ref. Only branches that touch this platform.
             targets: >-
               main=AvaloniaUI/Avalonia.Labs@main
@@ -27,6 +28,20 @@ jobs:
               cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
               availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
+              all=su-senka/Avalonia.Labs@ci/all-fixes
+          - os: macos-15-intel
+            script: mac
+            arch: x64
+            # slug=repo@ref. Only branches that touch this platform.
+            targets: >-
+              main=AvaloniaUI/Avalonia.Labs@main
+              remove-delivered=su-senka/Avalonia.Labs@fix/apple-remove-delivered-notifications
+              permission=su-senka/Avalonia.Labs@fix/apple-notification-permission
+              dismiss=su-senka/Avalonia.Labs@fix/apple-notification-dismiss
+              cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
+              ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
+              availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
+              all=su-senka/Avalonia.Labs@ci/all-fixes
           - os: windows-latest
             script: win
             targets: >-
@@ -34,6 +49,7 @@ jobs:
               win-dismiss=su-senka/Avalonia.Labs@fix/windows-notification-dismiss
               win-expiration=su-senka/Avalonia.Labs@fix/windows-notification-expiration
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
+              all=su-senka/Avalonia.Labs@ci/all-fixes
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -56,7 +72,7 @@ jobs:
             git clone -q --depth 1 --branch "$ref" --recurse-submodules --shallow-submodules "https://github.com/$repo.git" "labs-$slug"
             echo "labs-$slug: $(git -C labs-$slug log --oneline -1)"
             if [ "${{ matrix.script }}" = mac ]; then
-              zsh h/harness/mac/run.sh "$PWD/labs-$slug" "$slug" "$PWD/results/${{ matrix.script }}__$slug.txt"
+              zsh h/harness/mac/run.sh "$PWD/labs-$slug" "$slug" "$PWD/results/${{ matrix.script }}${{ matrix.arch }}__$slug.txt"
             else
               pwsh -File h/harness/win/run.ps1 -Labs "$root/labs-$slug" -Slug "$slug" -Out "$root/results/${{ matrix.script }}__$slug.txt"
             fi
@@ -64,7 +80,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.script }}
+          name: results-${{ matrix.script }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
           path: results/
 
   summary:
