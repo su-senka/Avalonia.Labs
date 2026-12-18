@@ -26,6 +26,7 @@ jobs:
               dismiss=su-senka/Avalonia.Labs@fix/apple-notification-dismiss
               cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
+              availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
           - os: windows-latest
             script: win
             targets: >-

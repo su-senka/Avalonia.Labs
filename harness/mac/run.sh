@@ -40,7 +40,7 @@ run() {
     || echo "RESULT harness.$S FAIL timed out or failed to launch" >> $OUT
   cat $O/out; head -20 $O/err
   echo "::endgroup::"
-  grep '^RESULT ' $O/out >> $OUT
+  grep -a '^RESULT ' $O/out >> $OUT  # -a: a NUL in a log line makes grep call the file binary
 }
 
 mkdir -p ~/Applications
