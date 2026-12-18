@@ -45,7 +45,17 @@ run() {
 
 mkdir -p ~/Applications
 APP=$(bundle ~/Applications test.avalonia.harness.$SLUG sealed)
+echo "::group::$SLUG diagnostics"
+echo "user=$(id -un) session=$(launchctl managername) console=$(stat -f %Su /dev/console) arch=$(uname -m) os=$(sw_vers -productVersion)"
+pgrep -lu $(id -u) usernoted || echo "no usernoted for this user"
+pgrep -l usernoted || true
+$LSREG -dump 2>/dev/null | grep -E '^path:.*Harness.app|^identifier:.*harness' | head -5 || true
+echo "lsregister dump lines: $($LSREG -dump 2>/dev/null | wc -l)"
+echo "::endgroup::"
 run $APP mac-main
+echo "::group::$SLUG usernoted log after mac-main"
+perl -e 'alarm 60; exec @ARGV' log show --last 1m --style compact --predicate 'process == "usernoted" OR subsystem == "com.apple.UserNotifications"' 2>/dev/null | grep -iv 'default.*heartbeat' | tail -40 || true
+echo "::endgroup::"
 run $APP mac-cfstring
 run $APP mac-show-failures
 run $APP mac-coac-1

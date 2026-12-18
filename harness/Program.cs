@@ -372,7 +372,7 @@ class Sink : ILogSink
 
     static void Add(LogEventLevel level, string area, string template, object?[] values)
     {
-        var line = $"[{level} {area}] {template} | {string.Join(" | ", values)} |";
+        var line = $"[{level} {area}] {template} | {string.Join(" | ", values)} |".Replace("\0", "\\0");
         Store.Enqueue(line);
         if (level >= LogEventLevel.Information || template.Contains("dismissed", StringComparison.OrdinalIgnoreCase)) Program.Log(line);
     }
