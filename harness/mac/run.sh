@@ -47,6 +47,7 @@ mkdir -p ~/Applications
 APP=$(bundle ~/Applications test.avalonia.harness.$SLUG sealed)
 run $APP mac-main
 run $APP mac-cfstring
+run $APP mac-show-failures
 run $APP mac-coac-1
 run $APP mac-coac-2
 run $APP mac-ids-1 -- --no-clear-on-close

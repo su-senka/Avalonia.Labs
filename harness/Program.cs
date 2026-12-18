@@ -91,6 +91,7 @@ static class Checks
             case "mac-ids-2": await MacIds2(mgr!); break;
             case "mac-unavailable": await MacUnavailable(mgr); break;
             case "mac-cfstring": MacCfString(); break;
+            case "mac-show-failures": await MacShowFailures(mgr!); break;
 #else
             case "win-main": await WinMain(mgr!); break;
             case "win-ids-1": await ShowAndWait(mgr!, 1, () => Win.History(mgr!).Length); break;
@@ -206,6 +207,24 @@ static class Checks
         Mac.h_wipe();
     }
 
+    static async Task MacShowFailures(INativeNotificationManager mgr)
+    {
+        Mac.h_wipe();
+        // Show() is still waiting for the authorization callback here.
+        var early = Show(mgr, "closed-early");
+        early.Close();
+        await Task.Delay(4_000);
+        Program.Result("mac.close_while_waiting_for_permission", Mac.Count() == 0,
+            $"Close() right after Show(), 4s later delivered=[{Mac.Ids()}] active=[{string.Join(",", mgr.ActiveNotifications.Keys)}]");
+
+        Mac.h_fail_add();
+        var failed = Show(mgr, "add-fails");
+        var logged = await Until(() => Sink.Messages.Any(m => m.Contains("Unable to show notification")), 4_000);
+        var active = mgr.ActiveNotifications.ContainsKey(failed.Id);
+        Program.Result("mac.add_failure_forgets", !active && logged, $"addNotificationRequest failed: still active={active} warningLogged={logged}");
+        Mac.h_wipe();
+    }
+
     static void MacCoac2()
     {
         var left = Mac.Ids();
@@ -309,6 +328,7 @@ static class Mac
     [DllImport(L)] public static extern int h_delivered_count();
     [DllImport(L)] static extern void h_delivered_ids(byte[] buf, int len);
     [DllImport(L)] public static extern void h_wipe();
+    [DllImport(L)] public static extern void h_fail_add();
     [DllImport(L)] public static extern long h_category_options([MarshalAs(UnmanagedType.LPUTF8Str)] string id);
     [DllImport(L)] public static extern int h_send_response([MarshalAs(UnmanagedType.LPUTF8Str)] string id, [MarshalAs(UnmanagedType.LPUTF8Str)] string action);
     [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", CharSet = CharSet.Unicode)]

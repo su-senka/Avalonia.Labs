@@ -15,6 +15,16 @@ void h_ci_provisional(void){
   method_setImplementation(m, imp_implementationWithBlock(^(id self, UNAuthorizationOptions o, id h){ orig(self, s, o|UNAuthorizationOptionProvisional, h); }));
 }
 
+// Make every addNotificationRequest fail, like macOS does when the user turns notifications off for the app.
+void h_fail_add(void){
+  SEL s=@selector(addNotificationRequest:withCompletionHandler:);
+  Method m=class_getInstanceMethod(UNUserNotificationCenter.class, s);
+  method_setImplementation(m, imp_implementationWithBlock(^(id self, id request, void(^h)(NSError*)){
+    NSError* e=[NSError errorWithDomain:UNErrorDomain code:UNErrorCodeNotificationsNotAllowed userInfo:@{NSLocalizedDescriptionKey:@"harness: add refused"}];
+    dispatch_async(dispatch_get_global_queue(0,0), ^{ if(h) h(e); });
+  }));
+}
+
 int h_auth_status(void){
   __block int r=-1; dispatch_semaphore_t s=dispatch_semaphore_create(0);
   [C() getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings* st){ r=(int)st.authorizationStatus; dispatch_semaphore_signal(s); }];

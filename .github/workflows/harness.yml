@@ -28,6 +28,7 @@ jobs:
               cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
               availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
+              show-failures=su-senka/Avalonia.Labs@fix/apple-show-closed-or-failed
               all=su-senka/Avalonia.Labs@ci/all-fixes
           - os: macos-15-intel
             script: mac
@@ -41,6 +42,7 @@ jobs:
               cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
               availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
+              show-failures=su-senka/Avalonia.Labs@fix/apple-show-closed-or-failed
               all=su-senka/Avalonia.Labs@ci/all-fixes
           - os: windows-latest
             script: win

@@ -15,12 +15,33 @@
       "mac.expiration_removes",
       "mac.clear_on_app_close"
     ],
-    "fix/apple-notification-permission": ["mac.show_before_permission_answered"],
-    "fix/apple-notification-dismiss": ["mac.dismiss_category", "mac.dismiss_reported"],
-    "fix/apple-cfstring-non-ascii": ["mac.cfstring_non_ascii"],
-    "fix/apple-notification-availability": ["mac.unavailable_hidden_dir", "mac.unavailable_unsealed_bundle"],
-    "fix/notification-ids-across-runs": ["mac.ids_unique_across_runs", "win.ids_unique_across_runs"],
-    "fix/windows-notification-dismiss": ["win.dismiss_event_wired"],
-    "fix/windows-notification-expiration": ["win.expiration_removes"]
+    "fix/apple-notification-permission": [
+      "mac.show_before_permission_answered"
+    ],
+    "fix/apple-notification-dismiss": [
+      "mac.dismiss_category",
+      "mac.dismiss_reported"
+    ],
+    "fix/apple-cfstring-non-ascii": [
+      "mac.cfstring_non_ascii"
+    ],
+    "fix/apple-notification-availability": [
+      "mac.unavailable_hidden_dir",
+      "mac.unavailable_unsealed_bundle"
+    ],
+    "fix/notification-ids-across-runs": [
+      "mac.ids_unique_across_runs",
+      "win.ids_unique_across_runs"
+    ],
+    "fix/windows-notification-dismiss": [
+      "win.dismiss_event_wired"
+    ],
+    "fix/windows-notification-expiration": [
+      "win.expiration_removes"
+    ],
+    "fix/apple-show-closed-or-failed": [
+      "mac.close_while_waiting_for_permission",
+      "mac.add_failure_forgets"
+    ]
   }
 }
