@@ -1,0 +1,26 @@
+{
+  "_comment": "sanity: must pass on every target. fixes: checks each branch is meant to fix; they should fail on upstream main (bug reproduced) and pass on the branch.",
+  "sanity": [
+    "mac.show_delivers",
+    "mac.activate_reported",
+    "win.show_in_history",
+    "win.close_removes",
+    "win.closeall_removes"
+  ],
+  "fixes": {
+    "fix/apple-remove-delivered-notifications": [
+      "mac.close_removes_delivered",
+      "mac.close_updates_active",
+      "mac.closeall_removes_delivered",
+      "mac.expiration_removes",
+      "mac.clear_on_app_close"
+    ],
+    "fix/apple-notification-permission": ["mac.show_before_permission_answered"],
+    "fix/apple-notification-dismiss": ["mac.dismiss_category", "mac.dismiss_reported"],
+    "fix/apple-cfstring-non-ascii": ["mac.cfstring_non_ascii"],
+    "fix/apple-notification-availability": ["mac.unavailable_hidden_dir", "mac.unavailable_unsealed_bundle"],
+    "fix/notification-ids-across-runs": ["mac.ids_unique_across_runs", "win.ids_unique_across_runs"],
+    "fix/windows-notification-dismiss": ["win.dismiss_event_wired"],
+    "fix/windows-notification-expiration": ["win.expiration_removes"]
+  }
+}

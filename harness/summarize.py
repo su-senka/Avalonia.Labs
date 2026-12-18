@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""summarize.py <results dir> <expectations.json>
+
+Results are files named <os>__<slug>.txt with RESULT lines, and a targets.txt mapping slug -> ref.
+Writes a markdown report to stdout and exits 1 if:
+- a sanity check fails anywhere,
+- a fix branch doesn't pass its own checks,
+- a harness step failed (build, crash, timeout).
+A fix check that passes on upstream main means the harness didn't reproduce the bug: reported, not fatal.
+"""
+import json, pathlib, sys
+
+results_dir, exp_file = pathlib.Path(sys.argv[1]), sys.argv[2]
+exp = json.load(open(exp_file))
+sanity, fixes = set(exp["sanity"]), exp["fixes"]
+owner = {check: branch for branch, checks in fixes.items() for check in checks}
+
+targets = {}
+for line in (results_dir / "targets.txt").read_text().splitlines():
+    slug, ref = line.split(" ", 1)
+    targets[slug] = ref
+
+results = {}  # (slug, check) -> (status, detail)
+for f in sorted(results_dir.glob("*__*.txt")):
+    slug = f.stem.split("__", 1)[1]
+    for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.startswith("RESULT "):
+            continue
+        parts = line.split(" ", 3)
+        results[(slug, parts[1])] = (parts[2], parts[3] if len(parts) > 3 else "")
+
+problems, notes = [], []
+checks = sorted({c for _, c in results})
+slugs = [s for s in targets if any(k[0] == s for k in results)]
+
+def verdict(slug, check, status):
+    ref = targets[slug]
+    if check.startswith("harness."):
+        return "error"
+    if check in sanity:
+        return "ok" if status == "PASS" else "error"
+    if ref == "main":
+        if check in owner:
+            return "reproduced" if status == "FAIL" else ("skipped" if status == "SKIP" else "not reproduced")
+        return "info"
+    if owner.get(check) == ref:
+        return "fixed" if status == "PASS" else ("skipped" if status == "SKIP" else "error")
+    return "info"
+
+icons = {"ok": "pass", "fixed": "**fixed**", "reproduced": "bug", "not reproduced": "not reproduced", "error": "**FAIL**", "skipped": "skip", "info": ""}
+print("| check | owner | " + " | ".join(f"`{targets[s]}`" for s in slugs) + " |")
+print("|---|---|" + "---|" * len(slugs))
+for check in checks:
+    row = []
+    for s in slugs:
+        if (s, check) not in results:
+            row.append("")
+            continue
+        status, detail = results[(s, check)]
+        v = verdict(s, check, status)
+        row.append(f"{status} {icons[v]}".strip())
+        if v == "error":
+            problems.append(f"- `{targets[s]}` {check}: {status} {detail}")
+        elif v in ("not reproduced", "skipped"):
+            notes.append(f"- `{targets[s]}` {check}: {v}: {detail}")
+    print(f"| {check} | {'sanity' if check in sanity else owner.get(check, '')} | " + " | ".join(row) + " |")
+
+print("\n### Details\n")
+for (s, check), (status, detail) in sorted(results.items()):
+    print(f"- `{targets[s]}` {check}: {status} {detail}")
+if notes:
+    print("\n### Notes\n" + "\n".join(notes))
+if problems:
+    print("\n### Problems\n" + "\n".join(problems))
+sys.exit(1 if problems else 0)

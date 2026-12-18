@@ -1,0 +1,85 @@
+# Runs the notification checks against upstream main (to show each bug) and against every fix branch.
+name: Notification harness
+on:
+  push:
+    branches: [harness]
+    paths: [harness/**, .github/workflows/harness.yml]
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: mac
+            # slug=repo@ref. Only branches that touch this platform.
+            targets: >-
+              main=AvaloniaUI/Avalonia.Labs@main
+              remove-delivered=su-senka/Avalonia.Labs@fix/apple-remove-delivered-notifications
+              permission=su-senka/Avalonia.Labs@fix/apple-notification-permission
+              dismiss=su-senka/Avalonia.Labs@fix/apple-notification-dismiss
+              cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
+              ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
+          - os: windows-latest
+            script: win
+            targets: >-
+              main=AvaloniaUI/Avalonia.Labs@main
+              win-dismiss=su-senka/Avalonia.Labs@fix/windows-notification-dismiss
+              win-expiration=su-senka/Avalonia.Labs@fix/windows-notification-expiration
+              ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: h
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Run targets
+        shell: bash
+        run: |
+          mkdir -p results
+          root=$(pwd -W 2>/dev/null || pwd)  # Windows path for pwsh on the Windows runner
+          for t in ${{ matrix.targets }}; do
+            slug=${t%%=*}; spec=${t#*=}; repo=${spec%%@*}; ref=${spec#*@}
+            echo "$slug $ref" >> results/targets.txt
+            git clone -q --depth 1 --branch "$ref" --recurse-submodules --shallow-submodules "https://github.com/$repo.git" "labs-$slug"
+            echo "labs-$slug: $(git -C labs-$slug log --oneline -1)"
+            if [ "${{ matrix.script }}" = mac ]; then
+              zsh h/harness/mac/run.sh "$PWD/labs-$slug" "$slug" "$PWD/results/${{ matrix.script }}__$slug.txt"
+            else
+              pwsh -File h/harness/win/run.ps1 -Labs "$root/labs-$slug" -Slug "$slug" -Out "$root/results/${{ matrix.script }}__$slug.txt"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.script }}
+          path: results/
+
+  summary:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Summarize
+        run: |
+          mkdir -p all
+          cat artifacts/*/targets.txt | sort -u > all/targets.txt
+          cp artifacts/*/*__*.txt all/
+          python3 harness/summarize.py all harness/expectations.json > report.md; code=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"; cat report.md
+          exit $code

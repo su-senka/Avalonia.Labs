@@ -1,0 +1,63 @@
+#!/bin/zsh
+# run.sh <labs checkout> <slug> <results file>
+# Builds Avalonia.Labs.Notifications from the checkout, packs the harness as a sealed .app and runs the macOS scenarios.
+set -u
+LABS=$1; SLUG=$2; OUT=$3
+H=${0:A:h:h}; W=$(mktemp -d)
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+DOTNET_ROOT=${DOTNET_ROOT:-$(dirname $(readlink -f $(which dotnet)))}
+: > $OUT
+
+fail() { echo "RESULT harness.build FAIL $1" >> $OUT; exit 0; }
+dotnet build $LABS/src/Avalonia.Labs.Notifications -c Release -p:TargetFrameworks=net8.0 -v q -nologo || fail "Labs build failed"
+# Single file, so Contents/MacOS holds only Mach-O files and the bundle can be sealed.
+dotnet publish $H/Harness.csproj -c Release -r osx-arm64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none \
+  -p:LabsRoot=$LABS -v q -nologo -o $W/out || fail "harness build failed"
+rm -f $W/out/*.pdb $W/out/*.xml
+clang -dynamiclib -fobjc-arc $H/mac/helper.m -o $W/out/libharness.dylib -framework Foundation -framework UserNotifications || fail "helper build failed"
+
+# bundle <parent dir> <bundle id> <sealed|unsealed> -> prints the .app path
+bundle() {
+  local A=$1/Harness.app; rm -rf $A; mkdir -p $A/Contents; cp -R $W/out $A/Contents/MacOS
+  cat > $A/Contents/Info.plist <<P
+<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Harness</string><key>CFBundleIdentifier</key><string>$2</string><key>CFBundleName</key><string>Harness</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1.0</string></dict></plist>
+P
+  codesign -s - --force $A/Contents/MacOS/*.dylib 2>/dev/null
+  if [[ $3 == sealed ]]; then codesign -s - --force -i $2 $A 2>/dev/null
+  else echo data > $A/Contents/MacOS/data.dll; fi  # like a hand-made .NET bundle: only the SDK's own apphost signature
+  $LSREG -f $A
+  echo $A
+}
+
+# run <app> <scenario> [env assignments...] [-- extra args]
+run() {
+  local A=$1 S=$2; shift 2
+  local envs=(--env DOTNET_ROOT=$DOTNET_ROOT) args=()
+  while (( $# )); do if [[ $1 == -- ]]; then shift; args=("$@"); break; fi; envs+=(--env $1); shift; done
+  local O=$(mktemp -d)
+  echo "::group::$SLUG $S"
+  perl -e 'alarm 120; exec @ARGV' open -W -n "${envs[@]}" --stdout $O/out --stderr $O/err $A --args $S "${args[@]}" \
+    || echo "RESULT harness.$S FAIL timed out or failed to launch" >> $OUT
+  cat $O/out; head -20 $O/err
+  echo "::endgroup::"
+  grep '^RESULT ' $O/out >> $OUT
+}
+
+mkdir -p ~/Applications
+APP=$(bundle ~/Applications test.avalonia.harness.$SLUG sealed)
+run $APP mac-main
+run $APP mac-cfstring
+run $APP mac-coac-1
+run $APP mac-coac-2
+run $APP mac-ids-1 -- --no-clear-on-close
+run $APP mac-ids-2 -- --no-clear-on-close
+
+# A bundle ID that has never asked for permission.
+run $(bundle ~/Applications test.avalonia.harness.$SLUG.perm sealed) mac-permission
+
+# Bundles macOS won't send notifications for.
+HIDDEN=$(mktemp -d)/.hidden; mkdir -p $HIDDEN
+run $(bundle $HIDDEN test.avalonia.harness.$SLUG.hidden sealed) mac-unavailable HARNESS_VARIANT=hidden_dir
+run $(bundle ~/Applications test.avalonia.harness.$SLUG.unsealed unsealed) mac-unavailable HARNESS_VARIANT=unsealed_bundle
+rm -rf ~/Applications/Harness.app
+exit 0
