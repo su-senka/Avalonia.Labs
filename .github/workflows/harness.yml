@@ -5,6 +5,10 @@ on:
     branches: [harness]
     paths: [harness/**, .github/workflows/harness.yml]
   workflow_dispatch:
+    inputs:
+      only:
+        description: Space-separated target slugs to run (empty = all)
+        default: ""
 
 env:
   DOTNET_NOLOGO: 1
@@ -70,6 +74,8 @@ jobs:
           root=$(pwd -W 2>/dev/null || pwd)  # Windows path for pwsh on the Windows runner
           for t in ${{ matrix.targets }}; do
             slug=${t%%=*}; spec=${t#*=}; repo=${spec%%@*}; ref=${spec#*@}
+            only=" ${{ github.event.inputs.only }} "
+            if [ "$only" != "  " ] && [[ "$only" != *" $slug "* ]]; then continue; fi
             echo "$slug $ref" >> results/targets.txt
             git clone -q --depth 1 --branch "$ref" --recurse-submodules --shallow-submodules "https://github.com/$repo.git" "labs-$slug"
             echo "labs-$slug: $(git -C labs-$slug log --oneline -1)"

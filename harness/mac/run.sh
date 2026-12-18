@@ -13,7 +13,8 @@ dotnet build $LABS/src/Avalonia.Labs.Notifications -c Release -p:TargetFramework
 # Single file, so Contents/MacOS holds only Mach-O files and the bundle can be sealed.
 dotnet publish $H/Harness.csproj -c Release -r osx-$([[ $(uname -m) == arm64 ]] && echo arm64 || echo x64) --self-contained false -p:PublishSingleFile=true -p:DebugType=none \
   -p:LabsRoot=$LABS -v q -nologo -o $W/out || fail "harness build failed"
-rm -f $W/out/*.pdb $W/out/*.xml
+rm -f $W/out/*.pdb(N) $W/out/*.xml(N)
+echo "publish output: $(ls $W/out | tr '\n' ' ')" >&2
 clang -dynamiclib -fobjc-arc $H/mac/helper.m -o $W/out/libharness.dylib -framework Foundation -framework UserNotifications || fail "helper build failed"
 
 # bundle <parent dir> <bundle id> <sealed|unsealed> -> prints the .app path
@@ -22,9 +23,14 @@ bundle() {
   cat > $A/Contents/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Harness</string><key>CFBundleIdentifier</key><string>$2</string><key>CFBundleName</key><string>Harness</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1.0</string></dict></plist>
 P
-  codesign -s - --force $A/Contents/MacOS/*.dylib 2>/dev/null
-  if [[ $3 == sealed ]]; then codesign -s - --force -i $2 $A 2>/dev/null
-  else echo data > $A/Contents/MacOS/data.dll; fi  # like a hand-made .NET bundle: only the SDK's own apphost signature
+  # stdout is the result, so codesign's output goes to stderr where the log shows it.
+  codesign -s - --force $A/Contents/MacOS/*.dylib(N) >&2
+  if [[ $3 == sealed ]]; then
+    codesign -s - --force -i $2 $A >&2
+    codesign --verify --deep --strict $A >&2 || echo "RESULT harness.sign_$2 FAIL bundle didn't verify after signing" >> $OUT
+  else
+    echo data > $A/Contents/MacOS/data.dll  # like a hand-made .NET bundle: only the SDK's own apphost signature
+  fi
   $LSREG -f $A
   echo $A
 }
@@ -49,6 +55,11 @@ echo "::group::$SLUG diagnostics"
 echo "user=$(id -un) session=$(launchctl managername) console=$(stat -f %Su /dev/console) arch=$(uname -m) os=$(sw_vers -productVersion)"
 pgrep -lu $(id -u) usernoted || echo "no usernoted for this user"
 pgrep -l usernoted || true
+pgrep -l NotificationCenter || echo "NotificationCenter isn't running"
+launchctl print-disabled gui/$(id -u) | grep -i notification || true
+launchctl print gui/$(id -u)/com.apple.notificationcenterui.agent 2>&1 | grep -E 'state|pid|last exit' | head -5
+codesign -dv $APP 2>&1 | grep -E 'Identifier|Sealed|Format' >&2
+ls $APP/Contents/_CodeSignature 2>&1
 $LSREG -dump 2>/dev/null | grep -E '^path:.*Harness.app|^identifier:.*harness' | head -5 || true
 echo "lsregister dump lines: $($LSREG -dump 2>/dev/null | wc -l)"
 echo "::endgroup::"
