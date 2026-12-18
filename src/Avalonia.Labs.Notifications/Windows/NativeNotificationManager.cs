@@ -110,6 +110,10 @@ namespace Avalonia.Labs.Notifications.Windows
                     args[parts[0]] = Uri.UnescapeDataString(parts[1]);
             }
 
+            // A toast left over from an earlier run of the app.
+            if (args.GetValueOrDefault("session") != NativeNotification.Session)
+                return;
+
             if (args.TryGetValue("notificationId", out var notificationIdString)
                 && uint.TryParse(notificationIdString, NumberStyles.None, CultureInfo.InvariantCulture, out var notificationId))
             {
@@ -127,6 +131,22 @@ namespace Avalonia.Labs.Notifications.Windows
 
                 NotificationCompleted?.Invoke(this, eventArgs);
             }
+        }
+
+        internal void OnNotificationDismissed(uint notificationId, string? tag, ToastDismissalReason reason)
+        {
+            Logger.TryGet(LogEventLevel.Verbose, LogArea)?.Log(this, "Notification {Id} dismissed: {Reason}", notificationId, reason);
+
+            // ApplicationHidden is our own Close(), TimedOut means the popup went away on its own.
+            if (reason != ToastDismissalReason.UserCanceled)
+                return;
+
+            NotificationCompleted?.Invoke(this, new NativeNotificationCompletedEventArgs
+            {
+                NotificationId = notificationId,
+                NotificationTag = tag,
+                IsCancelled = true
+            });
         }
 
         internal void Show(NativeNotification nativeNotification)
@@ -157,7 +177,7 @@ namespace Avalonia.Labs.Notifications.Windows
             var managerStatics = NativeWinRTMethods.CreateActivationFactory<IToastNotificationManagerStatics>("Windows.UI.Notifications.ToastNotificationManager");
             if(managerStatics is IToastNotificationManagerStatics2 manager2)
             {
-                using var tagStr = new HStringWrapper(nativeNotification.Id.ToString());
+                using var tagStr = new HStringWrapper(nativeNotification.ToastTag);
                 using var groupStr = new HStringWrapper(NotificationsGroupName);
 
                 if (_aumid.syntetic)

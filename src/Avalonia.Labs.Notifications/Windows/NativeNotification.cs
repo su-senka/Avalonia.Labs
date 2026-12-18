@@ -1,10 +1,12 @@
 ﻿#if INCLUDE_WINDOWS
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security;
 using System.Threading;
 using Avalonia.Labs.Notifications.Windows.WinRT;
+using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 
 namespace Avalonia.Labs.Notifications.Windows
@@ -13,6 +15,12 @@ namespace Avalonia.Labs.Notifications.Windows
     internal class NativeNotification : INativeNotification
     {
         private static uint s_currentId = 0;
+
+        // Ids start at 1 in every process, and toasts outlive the process in Action Center. Without this
+        // a new toast replaced a leftover one with the same tag, and its activation was reported for the new one.
+        internal static string Session { get; } = Guid.NewGuid().ToString("N")[..8];
+
+        internal string ToastTag => $"{Session}.{Id}";
         private readonly NativeNotificationManager _manager;
         private readonly NotificationChannel _channel;
 
@@ -112,23 +120,71 @@ namespace Avalonia.Labs.Notifications.Windows
 
             var factory = NativeWinRTMethods.CreateActivationFactory<IToastNotificationFactory>("Windows.UI.Notifications.ToastNotification");
             CurrentNotification = factory.CreateToastNotification(xmlDoc);
+            try
+            {
+                var id = Id;
+                var tag = Tag;
+                ToastDismissedEventHandler.Subscribe(CurrentNotification, reason => _manager.OnNotificationDismissed(id, tag, reason));
+            }
+            catch (Exception ex)
+            {
+                // Still show the toast, it just won't report dismissals.
+                Logger.TryGet(LogEventLevel.Warning, "Notifications")?.Log(this, "Unable to subscribe to toast dismissals. {Exception}", ex);
+            }
             if (CurrentNotification is IToastNotification2 toastNotification2)
             {
-                using var idPtr = new HStringWrapper(Id.ToString());
+                using var idPtr = new HStringWrapper(ToastTag);
                 toastNotification2.SetTag(idPtr);
 
                 using var groupStr = new HStringWrapper(NativeNotificationManager.NotificationsGroupName);
                 toastNotification2.SetGroup(groupStr);
             }
 
+            if (Expiration is { } expiration)
+            {
+                try
+                {
+                    SetExpirationTime(CurrentNotification, DateTimeOffset.Now + expiration);
+                }
+                catch (Exception ex)
+                {
+                    // Show it anyway, it just stays until the user or Close() removes it.
+                    Logger.TryGet(LogEventLevel.Warning, "Notifications")?.Log(this, "Unable to set the toast expiration time. {Exception}", ex);
+                }
+            }
+
             _manager.Show(this);
             CurrentNotification = null;
+        }
+
+        private static void SetExpirationTime(IToastNotification toast, DateTimeOffset time)
+        {
+            // ExpirationTime takes an IReference<DateTime>, which PropertyValue.CreateDateTime boxes for us.
+            var statics = NativeWinRTMethods.CreateActivationFactory<IPropertyValueStatics>("Windows.Foundation.PropertyValue");
+            var boxed = statics.CreateDateTime(time.ToFileTime());
+            try
+            {
+                var referenceIid = new Guid("5541D8A7-497C-5AA4-86FC-7713ADBF2A2C"); // IReference<DateTime>
+                Marshal.ThrowExceptionForHR(Marshal.QueryInterface(boxed, in referenceIid, out var reference));
+                try
+                {
+                    toast.SetExpirationTime(reference);
+                }
+                finally
+                {
+                    Marshal.Release(reference);
+                }
+            }
+            finally
+            {
+                Marshal.Release(boxed);
+            }
         }
 
         private string BuildArguments(string action, string? userAction)
         {
             // Percent-encoded, so ';' and '=' in values can't break OnNotificationReceived parsing.
-            var arguments = $"action={action};notificationId={Id}";
+            var arguments = $"action={action};session={Session};notificationId={Id}";
             if (userAction is not null)
                 arguments += $";userAction={Uri.EscapeDataString(userAction)}";
             if (Tag is not null)

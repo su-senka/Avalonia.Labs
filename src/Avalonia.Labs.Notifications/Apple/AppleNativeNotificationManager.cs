@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 using AppleInterop;
 using Avalonia.Logging;
 using Avalonia.Threading;
@@ -16,6 +17,9 @@ internal class AppleNativeNotificationManager : INativeNotificationManagerImpl, 
     private readonly string _identifier;
     private readonly UNUserNotificationCenterDelegate _notificationDelegate;
     private readonly Dictionary<string, (INativeNotification, UNNotificationRequest)> _notifications = [];
+    private Task<bool>? _pendingAuthorization;
+    // Shown but still waiting for permission. Close() takes them out so they aren't posted afterwards.
+    private readonly HashSet<AppleNativeNotification> _waitingForPermission = [];
 
     public AppleNativeNotificationManager(string identifier)
     {
@@ -48,8 +52,9 @@ internal class AppleNativeNotificationManager : INativeNotificationManagerImpl, 
 
     public void CloseAll()
     {
-        UNUserNotificationCenter.Current?.RemoveAllPending();
+        UNUserNotificationCenter.Current?.RemoveAll();
         _notifications.Clear();
+        _waitingForPermission.Clear();
     }
 
     public event EventHandler<NativeNotificationCompletedEventArgs>? NotificationCompleted;
@@ -60,6 +65,10 @@ internal class AppleNativeNotificationManager : INativeNotificationManagerImpl, 
         _notificationDelegate.DidReceiveNotificationResponse += NotificationDelegateOnDidReceiveNotificationResponse;
         current.Delegate = _notificationDelegate;
 
+        // Categories are only registered here, and CreateNotification would add the default channel too late.
+        if (ChannelManager.GetChannel(NotificationChannelManager.DefaultChannel) is null)
+            ChannelManager.AddChannel(new NotificationChannel(NotificationChannelManager.DefaultChannel, NotificationChannelManager.DefaultChannelLabel));
+
         current.SetNotificationCategories(ChannelManager.ToSet());
     }
 
@@ -69,12 +78,16 @@ internal class AppleNativeNotificationManager : INativeNotificationManagerImpl, 
             return;
 
         const string defaultActionId = "com.apple.UNNotificationDefaultActionIdentifier";
+        const string dismissActionId = "com.apple.UNNotificationDismissActionIdentifier";
+        var isActivated = e.actionId == defaultActionId;
+        var isCancelled = e.actionId == dismissActionId;
         NotificationCompleted?.Invoke(this, new NativeNotificationCompletedEventArgs
         {
             NotificationId = notificationTuple.Item1.Id,
             NotificationTag = notificationTuple.Item1.Tag,
-            IsActivated = e.actionId == defaultActionId,
-            ActionTag = e.actionId == defaultActionId ? null : e.actionId,
+            IsActivated = isActivated,
+            IsCancelled = isCancelled,
+            ActionTag = isActivated || isCancelled ? null : e.actionId,
             UserData = e.userText
         });
     }
@@ -88,21 +101,42 @@ internal class AppleNativeNotificationManager : INativeNotificationManagerImpl, 
         UNUserNotificationCenter.Current.Delegate = null;
     }
 
+    // A second requestAuthorization while the permission prompt is up fails right away with
+    // UNErrorCodeNotificationsNotAllowed, so notifications shown before the user answers share one request.
+    private async Task<bool> RequestAuthorization()
+    {
+        var request = _pendingAuthorization ??= UNUserNotificationCenter.Current.RequestAlertAuthorization();
+        try
+        {
+            return await request;
+        }
+        finally
+        {
+            if (_pendingAuthorization == request)
+                _pendingAuthorization = null;
+        }
+    }
+
     public async void Show(AppleNativeNotification appleNativeNotification)
     {
         var current = UNUserNotificationCenter.Current;
+        _waitingForPermission.Add(appleNativeNotification);
+        bool authorized;
         try
         {
-            if (!await current.RequestAlertAuthorization())
-                return;
+            authorized = await RequestAuthorization();
         }
         catch (Exception ex)
         {
             Logger
                 .TryGet(LogEventLevel.Warning, LogArea.Platform)?
                 .Log(this, "Notification authorization failed: {Message}", ex.Message);
-            return;
+            authorized = false;
         }
+
+        // Close() or CloseAll() while we were waiting already took it out.
+        if (!_waitingForPermission.Remove(appleNativeNotification) || !authorized)
+            return;
 
         var content = new UNMutableNotificationContent();
         content.Title = CFString.Create(appleNativeNotification.Title);
@@ -113,21 +147,31 @@ internal class AppleNativeNotificationManager : INativeNotificationManagerImpl, 
             CFString.Create(appleNativeNotification.AppleIdentifier), content);
         _notifications[appleNativeNotification.AppleIdentifier] = (appleNativeNotification, request);
 
-        _ = UNUserNotificationCenter.Current.Add(request);
+        try
+        {
+            await current.Add(request);
+        }
+        catch (Exception ex)
+        {
+            if (_notifications.TryGetValue(appleNativeNotification.AppleIdentifier, out var entry) && entry.Item2 == request)
+                _notifications.Remove(appleNativeNotification.AppleIdentifier);
+            Logger
+                .TryGet(LogEventLevel.Warning, LogArea.Platform)?
+                .Log(this, "Unable to show notification {Id}: {Message}", appleNativeNotification.Id, ex.Message);
+            return;
+        }
 
         if (appleNativeNotification.Expiration is { } expiration)
         {
-            var closure = appleNativeNotification.AppleIdentifier;
-            DispatcherTimer.RunOnce(() =>
-            {
-                UNUserNotificationCenter.Current.RemovePending(closure);
-            }, expiration);
+            DispatcherTimer.RunOnce(() => Close(appleNativeNotification), expiration);
         }
     }
 
     public void Close(AppleNativeNotification appleNativeNotification)
     {
-        UNUserNotificationCenter.Current.RemovePending(appleNativeNotification.AppleIdentifier);
+        _waitingForPermission.Remove(appleNativeNotification);
+        UNUserNotificationCenter.Current.Remove(appleNativeNotification.AppleIdentifier);
+        _notifications.Remove(appleNativeNotification.AppleIdentifier);
     }
 }
 
