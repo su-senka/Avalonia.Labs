@@ -1,0 +1,24 @@
+# Exploratory run: what can notification tests rely on in a GitHub runner session?
+name: Notification spike
+on:
+  push:
+    branches: [harness]
+    paths: [spike/**, .github/workflows/spike.yml]
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers; ./spike/mac/run.sh
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project spike/win -c Release
