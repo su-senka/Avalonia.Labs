@@ -20,20 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            script: mac
-            arch: arm64
-            # slug=repo@ref. Only branches that touch this platform.
-            targets: >-
-              main=AvaloniaUI/Avalonia.Labs@main
-              remove-delivered=su-senka/Avalonia.Labs@fix/apple-remove-delivered-notifications
-              permission=su-senka/Avalonia.Labs@fix/apple-notification-permission
-              dismiss=su-senka/Avalonia.Labs@fix/apple-notification-dismiss
-              cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
-              ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
-              availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
-              show-failures=su-senka/Avalonia.Labs@fix/apple-show-closed-or-failed
-              all=su-senka/Avalonia.Labs@ci/all-fixes
+          # macos-latest (arm64) never got a runner on 2026-12-18; arm64 is covered by local runs.
           - os: macos-15-intel
             script: mac
             arch: x64
