@@ -1,10 +1,12 @@
 ﻿#if INCLUDE_WINDOWS
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security;
 using System.Threading;
 using Avalonia.Labs.Notifications.Windows.WinRT;
+using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 
 namespace Avalonia.Labs.Notifications.Windows
@@ -121,8 +123,45 @@ namespace Avalonia.Labs.Notifications.Windows
                 toastNotification2.SetGroup(groupStr);
             }
 
+            if (Expiration is { } expiration)
+            {
+                try
+                {
+                    SetExpirationTime(CurrentNotification, DateTimeOffset.Now + expiration);
+                }
+                catch (Exception ex)
+                {
+                    // Show it anyway, it just stays until the user or Close() removes it.
+                    Logger.TryGet(LogEventLevel.Warning, "Notifications")?.Log(this, "Unable to set the toast expiration time. {Exception}", ex);
+                }
+            }
+
             _manager.Show(this);
             CurrentNotification = null;
+        }
+
+        private static void SetExpirationTime(IToastNotification toast, DateTimeOffset time)
+        {
+            // ExpirationTime takes an IReference<DateTime>, which PropertyValue.CreateDateTime boxes for us.
+            var statics = NativeWinRTMethods.CreateActivationFactory<IPropertyValueStatics>("Windows.Foundation.PropertyValue");
+            var boxed = statics.CreateDateTime(time.ToFileTime());
+            try
+            {
+                var referenceIid = new Guid("5541D8A7-497C-5AA4-86FC-7713ADBF2A2C"); // IReference<DateTime>
+                Marshal.ThrowExceptionForHR(Marshal.QueryInterface(boxed, in referenceIid, out var reference));
+                try
+                {
+                    toast.SetExpirationTime(reference);
+                }
+                finally
+                {
+                    Marshal.Release(reference);
+                }
+            }
+            finally
+            {
+                Marshal.Release(boxed);
+            }
         }
 
         private string BuildArguments(string action, string? userAction)
