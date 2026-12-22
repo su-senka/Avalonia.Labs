@@ -3,7 +3,7 @@
 
 Results are files named <os>__<slug>.txt with RESULT lines, and a targets.txt mapping slug -> ref.
 Writes a markdown report to stdout and exits 1 if:
-- a sanity check fails anywhere,
+- a sanity check, or a check of an already merged fix, fails anywhere,
 - a fix branch doesn't pass its own checks,
 - a harness step failed (build, crash, timeout).
 A fix check that passes on upstream main means the harness didn't reproduce the bug: reported, not fatal.
@@ -12,7 +12,7 @@ import json, pathlib, sys
 
 results_dir, exp_file = pathlib.Path(sys.argv[1]), sys.argv[2]
 exp = json.load(open(exp_file))
-sanity, fixes = set(exp["sanity"]), exp["fixes"]
+sanity, merged, fixes = set(exp["sanity"]), set(exp.get("merged", [])), exp["fixes"]
 owner = {check: branch for branch, checks in fixes.items() for check in checks}
 
 targets = {}
@@ -45,6 +45,8 @@ def verdict(slug, check, status):
         return "error"
     if check in sanity:
         return "ok" if status == "PASS" else "error"
+    if check in merged:
+        return "ok" if status == "PASS" else ("skipped" if status == "SKIP" else "error")
     if ref == "main":
         if check in owner:
             return "reproduced" if status == "FAIL" else ("skipped" if status == "SKIP" else "not reproduced")

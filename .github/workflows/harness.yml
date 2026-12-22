@@ -27,10 +27,6 @@ jobs:
             # slug=repo@ref. Only branches that touch this platform.
             targets: >-
               main=AvaloniaUI/Avalonia.Labs@main
-              remove-delivered=su-senka/Avalonia.Labs@fix/apple-remove-delivered-notifications
-              permission=su-senka/Avalonia.Labs@fix/apple-notification-permission
-              dismiss=su-senka/Avalonia.Labs@fix/apple-notification-dismiss
-              cfstring=su-senka/Avalonia.Labs@fix/apple-cfstring-non-ascii
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
               availability=su-senka/Avalonia.Labs@fix/apple-notification-availability
               show-failures=su-senka/Avalonia.Labs@fix/apple-show-closed-or-failed
@@ -40,7 +36,6 @@ jobs:
             targets: >-
               main=AvaloniaUI/Avalonia.Labs@main
               win-dismiss=su-senka/Avalonia.Labs@fix/windows-notification-dismiss
-              win-expiration=su-senka/Avalonia.Labs@fix/windows-notification-expiration
               ids=su-senka/Avalonia.Labs@fix/notification-ids-across-runs
               all=su-senka/Avalonia.Labs@ci/all-fixes
     runs-on: ${{ matrix.os }}
