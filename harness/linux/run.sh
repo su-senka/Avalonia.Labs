@@ -54,7 +54,7 @@ run() {
   cat "$W/$S.out"
   echo "::endgroup::"
   grep -a '^RESULT ' "$W/$S.out" >> "$OUT"
-  grep -aq '^RESULT ' "$W/$S.out" || echo "RESULT harness.$S FAIL no results, exit code $code" >> "$OUT"
+  [ $code = 0 ] || echo "RESULT harness.$S FAIL exit code $code" >> "$OUT"
 }
 
 # count <title prefix>: notifications the backend still shows.
@@ -81,9 +81,31 @@ run linux-main
 run linux-coac-1
 sleep 2
 left=$(count "Harness linux-coac-1")
-echo "RESULT linux.clear_on_app_close $([ "$left" = 0 ] && echo PASS || echo FAIL) $left of 2 still shown after the app exited with ClearOnAppClose=true" >> "$OUT"
+if grep -aq '^RESULT linux.coac_1_shown PASS' "$W/linux-coac-1.out"; then
+  echo "RESULT linux.clear_on_app_close $([ "$left" = 0 ] && echo PASS || echo FAIL) $left of 2 still shown after the app exited with ClearOnAppClose=true" >> "$OUT"
+else
+  echo "RESULT linux.clear_on_app_close SKIP the first run didn't show its notifications" >> "$OUT"
+fi
 run linux-ids-1 --no-clear-on-close
 run linux-ids-2
+
+# Another unsandboxed client with a notification of its own, kept connected while linux-foreign runs.
+python3 -c '
+import dbus, time
+bus = dbus.SessionBus()
+n = dbus.Interface(bus.get_object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"), "org.freedesktop.portal.Notification")
+n.AddNotification("77", {"title": dbus.String("Other app"), "default-action": dbus.String("default")})
+print("other client showed 77", flush=True)
+time.sleep(60)' > "$W/other.log" 2>&1 &
+OTHER=$!
+sleep 1; cat "$W/other.log"
+run linux-foreign
+kill $OTHER 2>/dev/null
+
+run linux-appid --app-id=test.avalonia.harness
+mkdir -p "$XDG_DATA_HOME/applications"
+printf '[Desktop Entry]\nType=Application\nName=Harness\nExec=true\n' > "$XDG_DATA_HOME/applications/test.avalonia.harness.desktop"
+run linux-appid-desktop --app-id=test.avalonia.harness
 
 echo "::group::$SLUG portal and backend logs"
 tail -60 "$W/portal.log"; cat "$W/backend.log"

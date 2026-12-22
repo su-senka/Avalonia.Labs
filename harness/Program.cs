@@ -39,7 +39,11 @@ static class Program
 #endif
         return AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithAppNotifications(new AppNotificationOptions { ClearOnAppClose = ClearOnAppClose })
+            .WithAppNotifications(new AppNotificationOptions
+            {
+                ClearOnAppClose = ClearOnAppClose,
+                AppId = args.FirstOrDefault(a => a.StartsWith("--app-id="))?.Substring("--app-id=".Length)
+            })
             .StartWithClassicDesktopLifetime(args);
     }
 
@@ -115,8 +119,11 @@ static class Checks
             case "mac-show-failures": await MacShowFailures(mgr!); break;
             case "linux-main": await LinuxMain(mgr!); break;
             case "linux-coac-1":
-            case "linux-ids-1": if (await Linux.WaitAvailable(mgr!)) await ShowAndWait(mgr!, scenario == "linux-ids-1" ? 1 : 2, Linux.Count); break;
+            case "linux-ids-1": await LinuxShowAndExit(mgr!, scenario == "linux-ids-1" ? 1 : 2); break;
             case "linux-ids-2": await LinuxIds2(mgr!); break;
+            case "linux-foreign": await LinuxForeign(mgr!); break;
+            case "linux-appid":
+            case "linux-appid-desktop": await LinuxAppId(mgr!); break;
             case "linux-no-portal":
             case "linux-no-bus": await LinuxUnavailable(mgr, scenario.Replace("linux-", "linux.").Replace('-', '_')); break;
 #else
@@ -332,6 +339,8 @@ static class Checks
         Program.Log(await Linux.Invoke("Harness btn", "act1"));
         await Until(() => CompletedFor(btn.Id) is not null, 5_000);
         e = CompletedFor(btn.Id);
+        Program.Result("linux.failed_show_forgotten", Linux.Find("Harness btn") is not null || !mgr.ActiveNotifications.ContainsKey(btn.Id),
+            $"portal has btn: {Linux.Find("Harness btn") is not null}, ActiveNotifications=[{string.Join(",", mgr.ActiveNotifications.Keys)}]");
         Program.Result("linux.action_reported", e is { IsActivated: false, ActionTag: "act1", NotificationTag: "btn" }, $"buttons sent: {Linux.Find("Harness btn")?["n"]?["buttons"]?.ToJsonString()}; event: {(e is null ? "none" : $"action={e.ActionTag} tag={e.NotificationTag}")}");
 
         var reply = mgr.CreateNotification(null)!;
@@ -369,6 +378,45 @@ static class Checks
         Program.Result("linux.no_unhandled_exceptions", Program.Unhandled.IsEmpty, $"[{string.Join("; ", Program.Unhandled)}]");
         mgr.CloseAll();
         await Until(() => Linux.Count() == 0, 5_000);
+    }
+
+    // First run of a two-run check: show, make sure the portal got it, exit.
+    static async Task LinuxShowAndExit(INativeNotificationManager mgr, int count)
+    {
+        var check = Program.Scenario.Replace("linux-", "linux.").Replace('-', '_') + "_shown";
+        if (!await Linux.WaitAvailable(mgr)) { Program.Result(check, false, "portal not available"); return; }
+        var before = Linux.Count();
+        await ShowAndWait(mgr, count, Linux.Count);
+        Program.Result(check, Linux.Count() == before + count, $"backend shows [{Linux.Describe()}]");
+    }
+
+    // run.sh keeps another client connected that showed "Other app" with id 77. Clicking it must not reach us.
+    static async Task LinuxForeign(INativeNotificationManager mgr)
+    {
+        if (!await Linux.WaitAvailable(mgr)) { Program.Result("linux.ignores_foreign_ids", null, "portal not available"); return; }
+        var mine = Show(mgr, "mine");
+        await Until(() => Linux.Find("Harness mine") is not null, 5_000);
+        Program.Log(await Linux.Invoke("Other app", "default"));
+        await Task.Delay(3000);
+        List<NativeNotificationCompletedEventArgs> got;
+        lock (Completed) got = Completed.ToList();
+        Program.Result("linux.ignores_foreign_ids", got.Count == 0,
+            $"backend [{Linux.Describe()}]; NotificationCompleted after clicking the other client's notification: [{string.Join(", ", got.Select(e => $"id={e.NotificationId} tag={e.NotificationTag ?? "null"} activated={e.IsActivated}"))}]");
+        mgr.CloseAll();
+        _ = mine;
+    }
+
+    // Informational: which app id the portal uses with AppNotificationOptions.AppId set, with and without a .desktop file.
+    static async Task LinuxAppId(INativeNotificationManager mgr)
+    {
+        var check = Program.Scenario.Replace("linux-", "linux.").Replace('-', '_');
+        if (!await Linux.WaitAvailable(mgr)) { Program.Result(check, false, "portal not available"); return; }
+        Show(mgr, Program.Scenario);
+        var shown = await Until(() => Linux.Find("Harness " + Program.Scenario) is not null, 5_000);
+        var n = Linux.Find("Harness " + Program.Scenario);
+        Program.Result(check, shown, $"AppId=test.avalonia.harness, portal app id: '{n?["app_id"]}', log: [{string.Join(" | ", Sink.Messages.Where(m => m.Contains("register", StringComparison.OrdinalIgnoreCase)))}]");
+        mgr.CloseAll();
+        await Until(() => Linux.Find("Harness " + Program.Scenario) is null, 5_000);
     }
 
     static async Task LinuxIds2(INativeNotificationManager mgr)

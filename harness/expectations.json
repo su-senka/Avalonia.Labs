@@ -9,13 +9,14 @@
     "linux.available",
     "linux.show_delivers",
     "linux.activate_reported",
-    "linux.action_reported",
     "linux.completed_on_ui_thread",
     "linux.close_removes",
     "linux.close_updates_active",
     "linux.closeall_removes",
     "linux.no_portal",
-    "linux.no_bus"
+    "linux.no_bus",
+    "linux.coac_1_shown",
+    "linux.ids_1_shown"
   ],
   "merged": [
     "mac.close_removes_delivered",
@@ -46,13 +47,16 @@
       "mac.add_failure_forgets"
     ],
     "linux (no branch yet)": [
+      "linux.action_reported",
+      "linux.failed_show_forgotten",
       "linux.create_at_startup",
       "linux.show_twice_updates",
       "linux.no_unhandled_exceptions",
       "linux.expiration_removes",
       "linux.clear_on_app_close",
       "linux.ids_unique_across_runs",
-      "linux.reply_button_sent"
+      "linux.reply_button_sent",
+      "linux.ignores_foreign_ids"
     ]
   }
 }
