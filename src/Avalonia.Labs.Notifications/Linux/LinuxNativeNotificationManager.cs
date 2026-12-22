@@ -65,7 +65,9 @@ namespace Avalonia.Labs.Notifications.Linux
 
             _signalWatcher = await _freedesktopPortalNotification.WatchActionInvokedAsync(invoked =>
             {
-                if (!uint.TryParse(invoked.Id, NumberStyles.None, NumberFormatInfo.InvariantInfo, out var id))
+                var prefix = LinuxNativeNotification.Session + ".";
+                if (!invoked.Id.StartsWith(prefix, StringComparison.Ordinal)
+                    || !uint.TryParse(invoked.Id.AsSpan(prefix.Length), NumberStyles.None, NumberFormatInfo.InvariantInfo, out var id))
                     return;
                 var isActivated = invoked.Action == DefaultActionName;
                 var args = new NativeNotificationCompletedEventArgs
