@@ -501,7 +501,14 @@ static class Linux
     public static Task<bool> WaitAvailable(INativeNotificationManager mgr)
     {
         var field = mgr.GetType().GetField("_isAvailable", BindingFlags.NonPublic | BindingFlags.Instance);
-        return Checks.UntilPublic(() => field is null ? mgr.CreateNotification(null) is not null : (bool)field.GetValue(mgr)!, 10_000);
+        // A bool on upstream main, a TaskCompletionSource<bool> with fix/linux-create-at-startup.
+        return Checks.UntilPublic(() => field?.GetValue(mgr) switch
+        {
+            null => mgr.CreateNotification(null) is not null,
+            bool b => b,
+            TaskCompletionSource<bool> t => t.Task is { IsCompleted: true, Result: true },
+            var other => throw new InvalidOperationException($"unexpected _isAvailable type {other.GetType()}")
+        }, 10_000);
     }
 
     public static Task<string> Invoke(string title, string action) => Task.Run(() =>

@@ -13,6 +13,7 @@ import json, pathlib, sys
 results_dir, exp_file = pathlib.Path(sys.argv[1]), sys.argv[2]
 exp = json.load(open(exp_file))
 sanity, merged, fixes = set(exp["sanity"]), set(exp.get("merged", [])), exp["fixes"]
+deferred = set(exp.get("deferred", []))
 owner = {check: branch for branch, checks in fixes.items() for check in checks}
 
 targets = {}
@@ -47,6 +48,8 @@ def verdict(slug, check, status):
         return "ok" if status == "PASS" else "error"
     if check in merged:
         return "ok" if status == "PASS" else ("skipped" if status == "SKIP" else "error")
+    if check in deferred:
+        return "reproduced" if ref == "main" and status == "FAIL" else "info"
     if ref == "main":
         if check in owner:
             return "reproduced" if status == "FAIL" else ("skipped" if status == "SKIP" else "not reproduced")
@@ -72,7 +75,7 @@ for check in checks:
         elif v in ("not reproduced", "skipped"):
             notes.append(f"- `{targets[s]}` {check}: {v}: {detail}")
     base = check.split("@", 1)[0]
-    print(f"| {check} | {'sanity' if base in sanity else owner.get(base, '')} | " + " | ".join(row) + " |")
+    print(f"| {check} | {'sanity' if base in sanity else 'deferred' if base in deferred else owner.get(base, '')} | " + " | ".join(row) + " |")
 
 print("\n### Details\n")
 for (s, check), (status, detail) in sorted(results.items()):

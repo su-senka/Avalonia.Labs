@@ -90,6 +90,12 @@ jobs:
     env:
       targets: >-
         main=AvaloniaUI/Avalonia.Labs@main
+        linux-buttons=su-senka/Avalonia.Labs@fix/linux-notification-buttons
+        linux-bookkeeping=su-senka/Avalonia.Labs@fix/linux-notification-bookkeeping
+        linux-expiration=su-senka/Avalonia.Labs@fix/linux-notification-expiration
+        linux-startup=su-senka/Avalonia.Labs@fix/linux-create-at-startup
+        linux-ids=su-senka/Avalonia.Labs@fix/linux-notification-ids
+        all=su-senka/Avalonia.Labs@ci/all-fixes
     steps:
       - name: Install packages
         run: |

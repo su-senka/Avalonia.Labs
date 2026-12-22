@@ -1,5 +1,5 @@
 {
-  "_comment": "sanity: must pass on every target. merged: checks of fixes already in upstream main (#178-#182); must pass or skip on every target. fixes: checks each branch is meant to fix; they should fail on upstream main (bug reproduced) and pass on the branch. Linux checks without a fix branch yet are listed under 'linux (no branch yet)': on main FAIL means the bug is reproduced.",
+  "_comment": "sanity: must pass on every target. merged: checks of fixes already in upstream main (#178-#182); must pass or skip on every target. fixes: checks each branch is meant to fix; they should fail on upstream main (bug reproduced) and pass on the branch and on ci/all-fixes. deferred: known bugs nobody is fixing yet; reported, never fatal.",
   "sanity": [
     "mac.show_delivers",
     "mac.activate_reported",
@@ -11,12 +11,12 @@
     "linux.activate_reported",
     "linux.completed_on_ui_thread",
     "linux.close_removes",
-    "linux.close_updates_active",
     "linux.closeall_removes",
     "linux.no_portal",
     "linux.no_bus",
     "linux.coac_1_shown",
-    "linux.ids_1_shown"
+    "linux.ids_1_shown",
+    "linux.clear_on_app_close"
   ],
   "merged": [
     "mac.close_removes_delivered",
@@ -46,17 +46,27 @@
       "mac.close_while_waiting_for_permission",
       "mac.add_failure_forgets"
     ],
-    "linux (no branch yet)": [
-      "linux.action_reported",
-      "linux.failed_show_forgotten",
-      "linux.create_at_startup",
+    "fix/linux-notification-buttons": [
+      "linux.action_reported"
+    ],
+    "fix/linux-notification-bookkeeping": [
       "linux.show_twice_updates",
+      "linux.failed_show_forgotten",
       "linux.no_unhandled_exceptions",
-      "linux.expiration_removes",
-      "linux.clear_on_app_close",
+      "linux.close_updates_active"
+    ],
+    "fix/linux-notification-expiration": [
+      "linux.expiration_removes"
+    ],
+    "fix/linux-create-at-startup": [
+      "linux.create_at_startup"
+    ],
+    "fix/linux-notification-ids": [
       "linux.ids_unique_across_runs",
-      "linux.reply_button_sent",
       "linux.ignores_foreign_ids"
     ]
-  }
+  },
+  "deferred": [
+    "linux.reply_button_sent"
+  ]
 }
