@@ -146,7 +146,7 @@ namespace Avalonia.Labs.Notifications.Linux
             _notifications[notification.Id] = notification;
             try
             {
-                await _freedesktopPortalNotification.AddNotificationAsync(notification.Id.ToString(NumberFormatInfo.InvariantInfo), serializedNotification);
+                await _freedesktopPortalNotification.AddNotificationAsync(notification.PortalId, serializedNotification);
             }
             catch (Exception ex)
             {
@@ -162,7 +162,7 @@ namespace Avalonia.Labs.Notifications.Linux
             _notifications.Remove(notification.Id);
             try
             {
-                await _freedesktopPortalNotification.RemoveNotificationAsync(notification.Id.ToString(NumberFormatInfo.InvariantInfo));
+                await _freedesktopPortalNotification.RemoveNotificationAsync(notification.PortalId);
             }
             catch (Exception ex)
             {
