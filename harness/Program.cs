@@ -8,6 +8,9 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -20,6 +23,9 @@ static class Program
 {
     public static string Scenario = "";
     public static bool ClearOnAppClose = true;
+    // Linux: whether CreateNotification worked in OnFrameworkInitializationCompleted, and exceptions that reached the dispatcher.
+    public static bool? StartupCreate;
+    public static readonly ConcurrentQueue<string> Unhandled = new();
 
     [STAThread]
     public static int Main(string[] args)
@@ -55,6 +61,19 @@ class App : Application
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         lifetime.MainWindow = new Window { Title = "Harness " + Program.Scenario, Width = 320, Height = 100 };
+        if (OperatingSystem.IsLinux())
+        {
+            // An exception thrown from Labs' async void Show/Close lands here; in an app without a handler it's a crash.
+            // Record it and keep going so the other checks still run.
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+            {
+                Program.Log("UNHANDLED " + e.Exception);
+                Program.Unhandled.Enqueue(e.Exception.GetType().Name + ": " + e.Exception.Message);
+                e.Handled = true;
+            };
+            // What an app does in OnFrameworkInitializationCompleted, right after WithAppNotifications' AfterSetup.
+            if (Program.Scenario == "linux-main") Program.StartupCreate = NativeNotificationManager.Current?.CreateNotification(null) is not null;
+        }
         base.OnFrameworkInitializationCompleted();
         Dispatcher.UIThread.Post(async () =>
         {
@@ -68,6 +87,7 @@ class App : Application
 static class Checks
 {
     static readonly List<NativeNotificationCompletedEventArgs> Completed = new();
+    static readonly ConcurrentDictionary<NativeNotificationCompletedEventArgs, bool> OnUiThread = new();
 
     public static async Task Run(string scenario)
     {
@@ -78,6 +98,7 @@ static class Checks
             {
                 Program.Log($"NotificationCompleted id={e.NotificationId} activated={e.IsActivated} cancelled={e.IsCancelled} action={e.ActionTag ?? "null"}");
                 lock (Completed) Completed.Add(e);
+                OnUiThread[e] = Dispatcher.UIThread.CheckAccess();
             };
 
         switch (scenario)
@@ -92,6 +113,12 @@ static class Checks
             case "mac-unavailable": await MacUnavailable(mgr); break;
             case "mac-cfstring": MacCfString(); break;
             case "mac-show-failures": await MacShowFailures(mgr!); break;
+            case "linux-main": await LinuxMain(mgr!); break;
+            case "linux-coac-1":
+            case "linux-ids-1": if (await Linux.WaitAvailable(mgr!)) await ShowAndWait(mgr!, scenario == "linux-ids-1" ? 1 : 2, Linux.Count); break;
+            case "linux-ids-2": await LinuxIds2(mgr!); break;
+            case "linux-no-portal":
+            case "linux-no-bus": await LinuxUnavailable(mgr, scenario.Replace("linux-", "linux.").Replace('-', '_')); break;
 #else
             case "win-main": await WinMain(mgr!); break;
             case "win-ids-1": await ShowAndWait(mgr!, 1, () => Win.History(mgr!).Length); break;
@@ -112,6 +139,8 @@ static class Checks
         Program.Log($"Show() id={n.Id} tag={tag}");
         return n;
     }
+
+    public static Task<bool> UntilPublic(Func<bool> condition, int timeoutMs) => Until(condition, timeoutMs);
 
     static async Task<bool> Until(Func<bool> condition, int timeoutMs)
     {
@@ -276,6 +305,94 @@ static class Checks
         }
         Program.Result("mac.cfstring_non_ascii", bad.Count == 0, bad.Count == 0 ? "4 strings round-trip" : string.Join("; ", bad));
     }
+    static async Task LinuxMain(INativeNotificationManager mgr)
+    {
+        Program.Result("linux.create_at_startup", Program.StartupCreate == true, $"CreateNotification in OnFrameworkInitializationCompleted returned {(Program.StartupCreate == true ? "a notification" : "null")}");
+        var available = await Linux.WaitAvailable(mgr);
+        Program.Result("linux.available", available, "manager reports the portal as available within 10s");
+        if (!available) return;
+
+        var one = Show(mgr, "one");
+        var two = Show(mgr, "two");
+        var shown = await Until(() => Linux.Count() == 2, 5_000);
+        Program.Result("linux.show_delivers", shown, $"backend shows [{Linux.Describe()}]");
+        if (!shown) return;
+
+        Program.Log(await Linux.Invoke("Harness one", "default"));
+        await Until(() => CompletedFor(one.Id) is not null, 5_000);
+        var e = CompletedFor(one.Id);
+        Program.Result("linux.activate_reported", e is { IsActivated: true, NotificationTag: "one" }, e is null ? "no NotificationCompleted" : $"activated={e.IsActivated} tag={e.NotificationTag} action={e.ActionTag}");
+        Program.Result("linux.completed_on_ui_thread", e is not null && OnUiThread.TryGetValue(e, out var ui) && ui, e is null ? "no event" : $"raised on the UI thread: {OnUiThread.GetValueOrDefault(e)}");
+
+        var btn = mgr.CreateNotification(null)!;
+        btn.Title = "Harness btn"; btn.Tag = "btn";
+        btn.SetActions([new NativeNotificationAction("Do it", "act1")]);
+        btn.Show();
+        await Until(() => Linux.Find("Harness btn") is not null, 5_000);
+        Program.Log(await Linux.Invoke("Harness btn", "act1"));
+        await Until(() => CompletedFor(btn.Id) is not null, 5_000);
+        e = CompletedFor(btn.Id);
+        Program.Result("linux.action_reported", e is { IsActivated: false, ActionTag: "act1", NotificationTag: "btn" }, $"buttons sent: {Linux.Find("Harness btn")?["n"]?["buttons"]?.ToJsonString()}; event: {(e is null ? "none" : $"action={e.ActionTag} tag={e.NotificationTag}")}");
+
+        var reply = mgr.CreateNotification(null)!;
+        reply.Title = "Harness reply"; reply.Tag = "reply"; reply.ReplyActionTag = "reply";
+        reply.Show();
+        await Until(() => Linux.Find("Harness reply") is not null, 5_000);
+        var sent = Linux.Find("Harness reply")?["n"];
+        Program.Result("linux.reply_button_sent", sent?.ToJsonString().Contains("im.reply-with-text") == true, $"ReplyActionTag set, portal got {sent?.ToJsonString()}");
+
+        two.Close();
+        var closed = await Until(() => Linux.Find("Harness two") is null, 5_000);
+        Program.Result("linux.close_removes", closed, $"after Close(): [{Linux.Describe()}]");
+        Program.Result("linux.close_updates_active", !mgr.ActiveNotifications.ContainsKey(two.Id), $"ActiveNotifications=[{string.Join(",", mgr.ActiveNotifications.Keys)}]");
+
+        mgr.CloseAll();
+        var all = await Until(() => Linux.Count() == 0, 5_000);
+        Program.Result("linux.closeall_removes", all && mgr.ActiveNotifications.Count == 0, $"after CloseAll(): backend [{Linux.Describe()}], ActiveNotifications={mgr.ActiveNotifications.Count}");
+
+        Show(mgr, "expire", TimeSpan.FromSeconds(3));
+        var appeared = await Until(() => Linux.Count() == 1, 5_000);
+        await Task.Delay(5000);
+        Program.Result("linux.expiration_removes", appeared && await Until(() => Linux.Count() == 0, 3_000), $"Expiration=3s, 8s later backend [{Linux.Describe()}]");
+        mgr.CloseAll();
+        await Until(() => Linux.Count() == 0, 5_000);
+
+        // Last: on the bug this throws on the UI thread.
+        var before = Program.Unhandled.Count;
+        var upd = Show(mgr, "update");
+        await Until(() => Linux.Find("Harness update") is not null, 5_000);
+        upd.Title = "Harness update v2";
+        upd.Show();
+        var updated = await Until(() => Linux.Find("Harness update v2") is not null, 5_000);
+        Program.Result("linux.show_twice_updates", updated && Linux.Count() == 1 && Program.Unhandled.Count == before,
+            $"second Show() with a new title: backend [{Linux.Describe()}], exceptions: [{string.Join("; ", Program.Unhandled.Skip(before))}]");
+        Program.Result("linux.no_unhandled_exceptions", Program.Unhandled.IsEmpty, $"[{string.Join("; ", Program.Unhandled)}]");
+        mgr.CloseAll();
+        await Until(() => Linux.Count() == 0, 5_000);
+    }
+
+    static async Task LinuxIds2(INativeNotificationManager mgr)
+    {
+        if (!await Linux.WaitAvailable(mgr)) { Program.Result("linux.ids_unique_across_runs", null, "portal not available"); return; }
+        var before = Linux.Describe();
+        var count = Linux.Count();
+        Show(mgr, "second-run");
+        var both = await Until(() => Linux.Count() == count + 1, 5_000);
+        Program.Result("linux.ids_unique_across_runs", both, $"left from the previous run: [{before}], after showing one more: [{Linux.Describe()}]");
+        mgr.CloseAll();
+    }
+
+    static async Task LinuxUnavailable(INativeNotificationManager? mgr, string check)
+    {
+        await Task.Delay(3000);
+        INativeNotification? n = null;
+        string? error = null;
+        try { n = mgr?.CreateNotification(null); n?.Show(); }
+        catch (Exception ex) { error = ex.GetType().Name + ": " + ex.Message; }
+        await Task.Delay(2000);
+        Program.Result(check, error is null && Program.Unhandled.IsEmpty,
+            $"app started; manager={mgr?.GetType().Name ?? "null"} CreateNotification={(n is null ? "null" : "a notification")} error={error ?? "none"} unhandled=[{string.Join("; ", Program.Unhandled)}]");
+    }
 #else
     static async Task WinMain(INativeNotificationManager mgr)
     {
@@ -317,6 +434,39 @@ static class Checks
         mgr.CloseAll();
     }
 #endif
+}
+
+// Talks to backend.py: its state file says what the portal was asked to show, Invoke clicks a notification.
+static class Linux
+{
+    static JsonArray Items()
+    {
+        try { return JsonNode.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("HARNESS_STATE")!))!["notifications"]!.AsArray(); }
+        catch { return new JsonArray(); }
+    }
+
+    public static int Count() => Items().Count;
+    public static JsonNode? Find(string title) => Items().LastOrDefault(i => (string?)i?["n"]?["title"] == title);
+    public static string Describe() => string.Join(", ", Items().Select(i => $"{i?["app_id"]}/{i?["id"]}:{i?["n"]?["title"]}"));
+
+    // The manager's own flag, so waiting doesn't call CreateNotification (each call takes an id).
+    public static Task<bool> WaitAvailable(INativeNotificationManager mgr)
+    {
+        var field = mgr.GetType().GetField("_isAvailable", BindingFlags.NonPublic | BindingFlags.Instance);
+        return Checks.UntilPublic(() => field is null ? mgr.CreateNotification(null) is not null : (bool)field.GetValue(mgr)!, 10_000);
+    }
+
+    public static Task<string> Invoke(string title, string action) => Task.Run(() =>
+    {
+        var psi = new ProcessStartInfo("gdbus") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "call", "--session", "--dest", "org.freedesktop.impl.portal.Harness", "--object-path", "/org/freedesktop/portal/desktop",
+                     "--method", "harness.Backend.Invoke", title, action, "@av []" })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        p.WaitForExit(5000);
+        return "backend: " + output.Trim();
+    });
 }
 
 #if !WINDOWS

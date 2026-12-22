@@ -1,11 +1,21 @@
 {
-  "_comment": "sanity: must pass on every target. merged: checks of fixes already in upstream main (#178-#182); must pass or skip on every target. fixes: checks each branch is meant to fix; they should fail on upstream main (bug reproduced) and pass on the branch.",
+  "_comment": "sanity: must pass on every target. merged: checks of fixes already in upstream main (#178-#182); must pass or skip on every target. fixes: checks each branch is meant to fix; they should fail on upstream main (bug reproduced) and pass on the branch. Linux checks without a fix branch yet are listed under 'linux (no branch yet)': on main FAIL means the bug is reproduced.",
   "sanity": [
     "mac.show_delivers",
     "mac.activate_reported",
     "win.show_in_history",
     "win.close_removes",
-    "win.closeall_removes"
+    "win.closeall_removes",
+    "linux.available",
+    "linux.show_delivers",
+    "linux.activate_reported",
+    "linux.action_reported",
+    "linux.completed_on_ui_thread",
+    "linux.close_removes",
+    "linux.close_updates_active",
+    "linux.closeall_removes",
+    "linux.no_portal",
+    "linux.no_bus"
   ],
   "merged": [
     "mac.close_removes_delivered",
@@ -34,6 +44,15 @@
     "fix/apple-show-closed-or-failed": [
       "mac.close_while_waiting_for_permission",
       "mac.add_failure_forgets"
+    ],
+    "linux (no branch yet)": [
+      "linux.create_at_startup",
+      "linux.show_twice_updates",
+      "linux.no_unhandled_exceptions",
+      "linux.expiration_removes",
+      "linux.clear_on_app_close",
+      "linux.ids_unique_across_runs",
+      "linux.reply_button_sent"
     ]
   }
 }

@@ -22,8 +22,8 @@ for line in (results_dir / "targets.txt").read_text().splitlines():
 
 results = {}  # (slug, check) -> (status, detail)
 for f in sorted(results_dir.glob("*__*.txt")):
-    machine, slug = f.stem.split("__", 1)  # mac runs on arm64 and x64: macarm64__main.txt
-    suffix = machine[3:] if machine.startswith("mac") and machine != "mac" else ""
+    machine, slug = f.stem.split("__", 1)  # mac runs on arm64 and x64: macarm64__main.txt; linux on two releases: linux2404__main.txt
+    suffix = next((machine[len(o):] for o in ("mac", "linux") if machine.startswith(o) and machine != o), "")
     for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.startswith("RESULT "):
             continue
@@ -32,7 +32,7 @@ for f in sorted(results_dir.glob("*__*.txt")):
         results[(slug, check)] = (parts[2], parts[3] if len(parts) > 3 else "")
 
 problems, notes = [], []
-for machine in ("mac", "win"):
+for machine in ("mac", "win", "linux"):
     if not any(f.name.startswith(machine) for f in results_dir.glob("*__*.txt")):
         problems.append(f"- no {machine} results at all (job didn't run or didn't get a runner)")
 checks = sorted({c for _, c in results})

@@ -73,8 +73,59 @@ jobs:
           name: results-${{ matrix.script }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
           path: results/
 
+  # Linux: the real xdg-desktop-portal frontend on a private bus, with harness/linux/backend.py as its
+  # notification backend. Two Ubuntu releases for an older (v1) and a newer portal.
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            tag: "2404"
+          - image: ubuntu:26.04
+            tag: "2604"
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    env:
+      targets: >-
+        main=AvaloniaUI/Avalonia.Labs@main
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            git ca-certificates curl libicu-dev python3 python3-dbus python3-gi libglib2.0-bin dbus-daemon \
+            xdg-desktop-portal xvfb libx11-6 libice6 libsm6 libxi6 libxcursor1 libxrandr2 libfontconfig1 fonts-dejavu-core
+      - uses: actions/checkout@v4
+        with:
+          path: h
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Run targets
+        shell: bash
+        run: |
+          mkdir -p results
+          for t in $targets; do
+            slug=${t%%=*}; spec=${t#*=}; repo=${spec%%@*}; ref=${spec#*@}
+            only=" ${{ github.event.inputs.only }} "
+            if [ "$only" != "  " ] && [[ "$only" != *" $slug "* ]]; then continue; fi
+            echo "$slug $ref" >> results/targets.txt
+            git clone -q --depth 1 --branch "$ref" --recurse-submodules --shallow-submodules "https://github.com/$repo.git" "labs-$slug"
+            echo "labs-$slug: $(git -C labs-$slug log --oneline -1)"
+            bash h/harness/linux/run.sh "$PWD/labs-$slug" "$slug" "$PWD/results/linux${{ matrix.tag }}__$slug.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-linux-${{ matrix.tag }}
+          path: results/
+
   summary:
-    needs: test
+    needs: [test, linux]
     if: always()
     runs-on: ubuntu-latest
     steps:
